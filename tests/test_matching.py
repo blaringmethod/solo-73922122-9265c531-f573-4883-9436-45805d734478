@@ -34,7 +34,13 @@ def test_simple_chain():
 
 
 def test_matching_uses_each_endpoint_once():
-    edges = [("l1", "b1"), ("l1", "b2"), ("l2", "b1"), ("l2", "b2"), ("l3", "b2")]
+    # Three lids and three bodies; l3 only connects to b3, so a size-3
+    # matching is the unique cardinality that uses every endpoint once.
+    edges = [
+        ("l1", "b1"), ("l1", "b2"),
+        ("l2", "b1"), ("l2", "b2"),
+        ("l3", "b2"), ("l3", "b3"),
+    ]
     pairs = maximum_matching(edges)
     assert len(pairs) == 3
     assert_valid_matching(pairs)

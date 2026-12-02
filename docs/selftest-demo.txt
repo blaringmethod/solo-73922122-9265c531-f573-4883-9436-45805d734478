@@ -1,0 +1,85 @@
+connected to http://127.0.0.1:8002 — /docs is the Swagger UI
+delivery number: PACK-DEMO-20261202210158
+  [PASS] openapi exposes /packing routes
+  [PASS] register delivery 201
+
+==============================================================================
+场景一：分箱错扫 —— 盖和器身扫进不同箱，封箱必须失败
+==============================================================================
+  PUT scan BOX-A: lids=['LID-1', 'LID-2'] bodies=None -> HTTP 200
+  [PASS] BOX-A scan accepted v1
+  BOX-A 缺件报告: [('BODY-1', []), ('BODY-2', [])]
+  [PASS] BOX-A 指出缺 BODY-1/BODY-2
+  PUT scan BOX-B: lids=None bodies=['BODY-1'] -> HTTP 200
+  [PASS] BOX-B scan accepted v1
+  POST seal BOX-A version=1 -> HTTP 422
+  [PASS] BOX-A 分箱错扫封箱被拒 422
+  BOX-A 封箱原因 codes: ['partner_separated']
+  [PASS] 原因含 partner_separated
+  POST seal BOX-B version=1 -> HTTP 422
+  [PASS] BOX-B 分箱错扫封箱被拒 422
+  [PASS] BOX-B 原因含 partner_separated
+  [PASS] 失败后 BOX-A 记录保留且仍为敞口 v1
+  失败后查箱 BOX-A 仍为 open v1，记录完整保留
+
+==============================================================================
+场景二：别箱重扫 —— 同一件扫进两个敞口箱，撞号照实登记并拦截封箱
+==============================================================================
+  PUT scan BOX-C: lids=['LID-3'] bodies=['BODY-3'] -> HTTP 200
+  [PASS] BOX-C 成套扫描 v1
+  PUT scan BOX-D: lids=['LID-3'] bodies=None -> HTTP 200
+  [PASS] BOX-D 重复扫 LID-3 被登记（敞口撞号允许）
+  BOX-C 别箱重复件: [('LID-3', ['BOX-D'])]
+  [PASS] BOX-C 查出 LID-3 在 BOX-D 重复
+  [PASS] 撞号登记端点列出 LID-3
+  POST seal BOX-C version=1 -> HTTP 422
+  [PASS] BOX-C 带 v1 封箱因别箱重扫被拒 422
+  BOX-C 封箱原因 codes: ['cross_box_duplicate']
+  [PASS] 原因含 cross_box_duplicate
+  POST seal BOX-D version=1 -> HTTP 422
+  [PASS] BOX-D 封箱同样被拒（缺原配 + 撞号）
+  [PASS] BOX-D 原因含 partner_separated 与 cross_box_duplicate
+
+==============================================================================
+纠正：敞口箱整份重扫替换为正确装箱，重新查版本后封箱
+==============================================================================
+  PUT scan BOX-A: lids=['LID-1'] bodies=['BODY-1'] -> HTTP 200
+  [PASS] BOX-A 整份重扫 v2
+  PUT scan BOX-B: lids=['LID-2'] bodies=['BODY-2'] -> HTTP 200
+  [PASS] BOX-B 整份重扫 v2
+  POST seal BOX-A version=2 -> HTTP 200
+  [PASS] BOX-A 纠正后带 v2 封箱成功
+  [PASS] BOX-A 实装 1 套
+  POST seal BOX-B version=2 -> HTTP 200
+  [PASS] BOX-B 纠正后带 v2 封箱成功
+  PUT scan BOX-D: lids=['LID-4'] bodies=['BODY-4'] -> HTTP 200
+  [PASS] BOX-D 整份重扫去掉重复件并配齐第 4 套
+  POST seal BOX-C version=1 -> HTTP 200
+  [PASS] BOX-C 撞号消除后带原 v1 封箱成功
+  POST seal BOX-D version=2 -> HTTP 200
+  [PASS] BOX-D 带 v2 封箱成功
+  PUT scan BOX-E: lids=['LID-5', 'LID-6'] bodies=['BODY-5', 'BODY-6'] -> HTTP 200
+  [PASS] BOX-E 两成套扫描
+  POST seal BOX-E version=99 -> HTTP 409
+  [PASS] 敞口箱带陈旧版本封箱 -> 409 version_mismatch
+  POST seal BOX-E version=1 -> HTTP 200
+  [PASS] BOX-E 用当前 v1 封箱成功
+
+==============================================================================
+已封箱保护：拒绝重扫已封箱、拒绝往别箱录入已封件、可查实装清单
+==============================================================================
+  PUT scan BOX-A: lids=['LID-1'] bodies=['BODY-1'] -> HTTP 409
+  [PASS] 重扫已封 BOX-A -> 409 box_sealed
+  PUT scan BOX-F: lids=['LID-1'] bodies=None -> HTTP 409
+  [PASS] 往 BOX-F 录入已封盖 LID-1 -> 409 item_sealed_in_other_box
+  PUT scan BOX-F: lids=None bodies=['BODY-3'] -> HTTP 409
+  [PASS] 往 BOX-F 录入已封器身 BODY-3 -> 409
+  [PASS] 已封 BOX-E 实装清单可查（2 套）
+  [PASS] 最终跨箱撞号清零
+  [PASS] 5 个箱全部封好 (A/B/C/D/E)
+
+==============================================================================
+演示结论
+==============================================================================
+交付单 PACK-DEMO-20261202210158：6 套原配件，5 个箱全部核对封箱；断言 35 项全部通过。
+Swagger 演示：打开 http://127.0.0.1:8002/docs ，分组「装箱核对 packing」。

@@ -10,6 +10,8 @@ from fastapi import Depends, FastAPI, HTTPException, Path as ApiPath, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, field_validator
 
+from .packing import PackingStore
+from .packing_api import router as packing_router
 from .store import Store
 
 DEFAULT_DB_PATH = os.environ.get("DB_PATH", "data/pairs.db")
@@ -59,21 +61,38 @@ def create_app(db_path: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.store = Store(path)
+        # Packing tables live in the same SQLite file; the packing workflow
+        # can therefore read platform deliveries produced by the pairing flow.
+        app.state.packing = PackingStore(path)
         try:
             yield
         finally:
+            app.state.packing.close()
             app.state.store.close()
 
     app = FastAPI(
-        title="瓷器盖身配套服务",
+        title="瓷器盖身配套与装箱核对服务",
         description=(
-            "按候选盖身对试合、实测入账，并在不影响最大套数的前提下交付实测配套清单。\n\n"
-            "流程：建批（候选对）→ 自动开试合单 → 逐对报通过/失败 → 领单 "
-            "→ 收齐后按实测重新配 → 交付或再开试合单。"
+            "两套衔接的能力：\n\n"
+            "1. **盖身配套**：建批（候选对）→ 自动开试合单 → 逐对报通过/失败 → 领单 "
+            "→ 收齐后按实测重新配 → 交付平台交付单。\n"
+            "2. **装箱核对 `/packing`**：按交付单号登记交付清单（原配件对）→ 按箱提交实扫盖号/器身号 "
+            "（敞口箱整份重扫、版本递增、同件去重、跨箱撞号照实登记）→ 查箱核对缺件/别箱位置/重复件 "
+            "→ 带版本封箱；版本一致、箱内至少一套、件件与原配件同箱且别箱无扫描记录才放行。"
+            "已封箱拒绝重扫，已封件拒绝录入别箱，封箱后可查实装清单。\n\n"
+            "根路径 `/` 跳转到 `/docs`（Swagger UI）。"
         ),
-        version="1.0.0",
+        version="1.1.0",
         lifespan=lifespan,
+        openapi_tags=[
+            {"name": "装箱核对 packing", "description": "交付清单登记、按箱扫描版本、核对报告与带版本封箱"},
+            {"name": "batches", "description": "盖身候选批（配套工作流）"},
+            {"name": "trial orders", "description": "试合单与实测上报、领单推进"},
+            {"name": "ops", "description": "运维健康检查"},
+        ],
     )
+
+    app.include_router(packing_router)
 
     @app.get("/", include_in_schema=False)
     def root() -> RedirectResponse:

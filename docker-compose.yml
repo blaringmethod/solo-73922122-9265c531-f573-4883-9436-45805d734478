@@ -1,0 +1,30 @@
+services:
+  packing-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: porcelain-packing-api:latest
+    container_name: porcelain-packing-api
+    ports:
+      # Swagger UI demo: http://localhost:8000/docs (root / redirects there).
+      - "8000:8000"
+    environment:
+      # Shared SQLite file for the pairing workflow and packing tables.
+      DB_PATH: /data/packing.db
+    volumes:
+      - packing-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
+volumes:
+  packing-data:
+    name: porcelain-packing-data

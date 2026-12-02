@@ -1,0 +1,5 @@
+# Runtime dependencies for the FastAPI packaging-verification service.
+# Pinned to the versions used for the local self-test run (Python 3.11).
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
